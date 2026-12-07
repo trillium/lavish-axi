@@ -6894,3 +6894,34 @@ test("session index shows an empty state with no sessions", () => {
   assert.match(html, /No sessions yet/);
   assert.doesNotMatch(html, /<ul class="sessions"/);
 });
+
+test("server root shows the static landing page unless the session index is enabled", async () => {
+  for (const { label, options, expectIndex } of [
+    { label: "default", options: { env: {} }, expectIndex: false },
+    { label: "env on", options: { env: { LAVISH_AXI_SESSION_INDEX: "1" } }, expectIndex: true },
+    { label: "env off", options: { env: { LAVISH_AXI_SESSION_INDEX: "0" } }, expectIndex: false },
+    { label: "option on", options: { env: {}, sessionIndex: true }, expectIndex: true },
+  ]) {
+    const dir = await mkdtemp(path.join(tmpdir(), "lavish-serve-"));
+    const artifact = path.join(dir, "artifact.html");
+    await writeFile(artifact, "<!doctype html><html><body></body></html>");
+    const server = await serve({ port: 0, stateFile: path.join(dir, "state.json"), ...options });
+    try {
+      const created = await fetch(`http://127.0.0.1:${server.port}/api/sessions`, {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ file: artifact }),
+      });
+      assert.equal(created.status, 200, label);
+      const res = await fetch(`http://127.0.0.1:${server.port}/`);
+      const html = await res.text();
+      assert.equal(res.status, 200, label);
+      assert.match(html, /Lavish Editor is running/, label);
+      assert.equal(/<ul class="sessions"/.test(html), expectIndex, label);
+      assert.equal(html.includes("artifact.html"), expectIndex, label);
+    } finally {
+      await server.close();
+      await rm(dir, { recursive: true, force: true });
+    }
+  }
+});
